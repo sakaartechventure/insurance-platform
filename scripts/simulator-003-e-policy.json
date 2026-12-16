@@ -1,0 +1,56 @@
+{
+  "version": "coverlane-003-e.1",
+  "capabilities": ["registration", "motor", "health"],
+  "motor": {
+    "products": {
+      "comprehensive": "MOTOR_COMP",
+      "third_party": "MOTOR_TP",
+      "own_damage": "MOTOR_OD"
+    },
+    "addOns": {
+      "roadside": "RSA",
+      "depreciation": "ZERO_DEP",
+      "engine": "ENGINE_PROTECT"
+    },
+    "deductibles": { "standard": 0, "higher": 1000, "unsure": 0 },
+    "ncb": {
+      "none": 0,
+      "unknown": 0,
+      "ncb20": 20,
+      "ncb25": 25,
+      "ncb35": 35,
+      "ncb45": 45,
+      "ncb50": 50
+    },
+    "legacyTiers": { "cedar_central": 1, "cedar_hills": 2, "harbour_east": 3 }
+  },
+  "health": {
+    "products": {
+      "individual": "HEALTH_INDIVIDUAL",
+      "family": "HEALTH_FAMILY"
+    },
+    "sums": { "five_lakh": 500000, "ten_lakh": 1000000 },
+    "legacyTiers": {
+      "cedar_sample_1": 1,
+      "cedar_sample_2": 2,
+      "harbour_sample_1": 3
+    },
+    "priceAgeBands": [
+      [0, 0],
+      [1, 5],
+      [6, 10],
+      [11, 14],
+      [15, 17],
+      [18, 20],
+      [25, 27],
+      [30, 32],
+      [35, 37],
+      [40, 42],
+      [45, 47],
+      [50, 52],
+      [55, 57],
+      [60, 62],
+      [65, 65]
+    ]
+  }
+}

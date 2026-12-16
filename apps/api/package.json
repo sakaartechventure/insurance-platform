@@ -1,0 +1,41 @@
+{
+  "name": "@insurance/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "dotenv -e ../../.env -- tsx watch src/main.ts",
+    "start": "dotenv -e ../../.env -- node dist/main.js",
+    "worker": "dotenv -e ../../.env -- node dist/automation-worker.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+    "dev:user": "dotenv -e ../../.env -- node dist/dev-user.js",
+    "dev:document-storage": "dotenv -e ../../.env -- node dist/provision-document-storage.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@fastify/helmet": "^13.0.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/static": "10.1.2",
+    "@insurance/config": "workspace:*",
+    "@insurance/contracts": "workspace:*",
+    "@insurance/database": "workspace:*",
+    "@insurance/validation": "workspace:*",
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-fastify": "^11.1.0",
+    "@nestjs/swagger": "^11.2.0",
+    "argon2": "^0.44.0",
+    "bullmq": "^5.65.0",
+    "fastify": "5.12.8",
+    "ioredis": "^5.8.0",
+    "otplib": "13.6.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.0"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^10.0.0",
+    "jest": "^30.2.0",
+    "tsx": "^4.20.0"
+  }
+}

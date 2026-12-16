@@ -1,0 +1,17 @@
+BEGIN;
+ALTER TABLE "Organization"
+  ADD COLUMN "email" VARCHAR(254),
+  ADD COLUMN "phone" VARCHAR(40),
+  ADD COLUMN "address" VARCHAR(500),
+  ADD COLUMN "active" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "OrgUnit"
+  ADD COLUMN "email" VARCHAR(254),
+  ADD COLUMN "phone" VARCHAR(40),
+  ADD COLUMN "address" VARCHAR(500),
+  ADD COLUMN "active" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "Membership" ALTER COLUMN "unitId" DROP NOT NULL;
+ALTER TABLE "Membership" ADD CONSTRAINT "Membership_organizationId_fkey"
+  FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+COMMIT;

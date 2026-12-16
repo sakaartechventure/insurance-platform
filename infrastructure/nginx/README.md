@@ -1,0 +1,7 @@
+# Reverse proxy plan
+
+Allocate distinct production hostnames for the four apps and any authorized bearer API endpoint. Terminate TLS, enforce a controlled request size and preserve request identifiers. Route health to the API for orchestration and keep Swagger, Redis, PostgreSQL and storage administration off public interfaces.
+
+Send administration traffic, including `/api/v1`, to the private Next.js upstream. Set `ADMIN_BROWSER_ORIGIN` identically on the admin and API services and set the admin's private `ADMIN_API_URL`. For per-client throttling, have the trusted edge overwrite `X-Admin-Edge-IP` with the validated client address and `X-Admin-Edge-Proof` with its private `ADMIN_EDGE_SHARED_SECRET`. Keep direct access to Next.js closed before setting `ADMIN_TRUST_EDGE_IP=1`.
+
+Give Next.js and the API a distinct `API_PROXY_SHARED_SECRET`. Each secret is 32 random bytes encoded as lowercase hex and supplied through managed service configuration. Next.js sends the API proof as `X-Insurance-Proxy-Proof` and forwards a single verified address. A separate authorized API edge must also overwrite its forwarding headers with its validated address and API proof. Configure `API_TRUSTED_PROXIES` as exact immediate API peer addresses. The API requires a matching peer and proof and otherwise uses the socket address for throttling. Protect both hops in transit and redact proofs and credentials from proxy and application telemetry. Verify header replacement, cookie attributes and CSP on the deployed edge.

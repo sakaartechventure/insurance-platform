@@ -1,0 +1,1163 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountStatus {
+  ACTIVE
+  DISABLED
+}
+
+model User {
+  customerAccount CustomerAccount?
+  crmParties CrmParty[]
+  crmWork CrmWork[]
+  crmRepresentations CrmRelationship[]
+  syntheticFormResponses SyntheticFormResponse[]
+  masterStewardGrant MasterStewardGrant?
+  authenticator Authenticator?
+  recoveryCodes RecoveryCode[]
+  recoveryAuthority RecoveryAuthority?
+  recoveryApprovals AccountRecovery[] @relation("RecoveryApprover")
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique @db.VarChar(254)
+  passwordHash String?
+  mfaRevokedAt DateTime?
+  status       AccountStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now())
+  sessions     Session[]
+  grants       RoleGrant[]
+  auditEvents  AuditEvent[]
+  memberships  Membership[]  @relation("Member")
+  reports      Membership[]  @relation("Manager")
+  employee     Employee?
+}
+
+model Session {
+  customerAccountId String? @db.Uuid
+  customerAccount CustomerAccount? @relation(fields: [userId, customerAccountId], references: [userId, id], onDelete: Restrict)
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  tokenDigest String    @unique @db.Char(64)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  idleExpiresAt DateTime?
+  revokedAt   DateTime?
+  browser     Boolean   @default(false)
+  crmBrowser  Boolean   @default(false)
+  mfaVerifiedAt DateTime?
+  mfaFactorId String?   @db.Uuid
+  challenge   MfaChallenge?
+  recovery    AccountRecovery?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, expiresAt])
+}
+
+model Authenticator {
+  userId String @id @db.Uuid
+  id String @unique @default(uuid()) @db.Uuid
+  encryptedSecret String
+  lastCounter Int
+  enrolledAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+enum MfaPurpose {
+  ENROLL
+  VERIFY
+}
+
+model MfaChallenge {
+  sessionId String @id @db.Uuid
+  id String @unique @default(uuid()) @db.Uuid
+  purpose MfaPurpose
+  encryptedSecret String?
+  factorId String? @db.Uuid
+  expiresAt DateTime
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model RecoveryCode {
+  digest String @id @db.Char(64)
+  userId String @db.Uuid
+  factorId String @db.Uuid
+  consumedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+}
+
+model RecoveryAuthority {
+  userId String @id @db.Uuid
+  organizationId String @db.Uuid
+  expiresAt DateTime
+  revokedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+}
+
+model AccountRecovery {
+  sessionId String @id @db.Uuid
+  id String @unique @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  factorId String @db.Uuid
+  requestedAt DateTime @default(now())
+  expiresAt DateTime
+  approvedById String? @db.Uuid
+  completedAt DateTime?
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  approver User? @relation("RecoveryApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, expiresAt])
+}
+
+model Organization {
+  customerAccounts CustomerAccount[]
+  crmParties CrmParty[]
+  crmWork CrmWork[]
+  syntheticFormResponses SyntheticFormResponse[]
+  foundationDocuments FoundationDocument[]
+  foundationConsent FoundationConsent[]
+  businessConfigurations BusinessConfiguration[]
+  recoveryAuthorities RecoveryAuthority[]
+  accountRecoveries AccountRecovery[]
+  id         String         @id @default(uuid()) @db.Uuid
+  code       String         @unique @db.VarChar(64)
+  name       String         @db.VarChar(160)
+  email      String?        @db.VarChar(254)
+  phone      String?        @db.VarChar(40)
+  address    String?        @db.VarChar(500)
+  active     Boolean        @default(true)
+  units      OrgUnit[]
+  memberships Membership[]
+  roles      Role[]
+  audit      AuditEvent[]
+  employees  Employee[]
+  insurerPartnerships InsurerPartnership[]
+}
+
+enum ConfigurationScope {
+  PLATFORM
+  ORGANIZATION
+}
+
+enum ConfigurationReviewState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SUPERSEDED
+  PUBLISHED
+}
+
+model BusinessConfiguration {
+  id             String @id @default(uuid()) @db.Uuid
+  scope          ConfigurationScope
+  ownerKey       String @db.VarChar(36)
+  organizationId String? @db.Uuid
+  family         String @db.VarChar(80)
+  subject        String @db.VarChar(80)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  versions       ConfigurationVersion[]
+
+  @@unique([ownerKey, family, subject])
+  @@index([organizationId])
+}
+
+model ConfigurationVersion {
+  customerForms CustomerDraft[] @relation("CustomerForm")
+  customerNotices CustomerDraft[] @relation("CustomerNotice")
+  simulatorDrafts CustomerDraft[] @relation("SimulatorDataset")
+  customerConsents CustomerConsent[]
+  e4Approvals CrmApproval[]
+  e4Tasks CrmQueueTask[]
+  e4Exceptions CrmException[]
+  crmPartyForms CrmParty[]
+  crmWorkForms CrmWork[]
+  crmStageVersions CrmWork[] @relation("CrmStageVersion")
+  crmConsents CrmConsent[]
+  syntheticFormResponses SyntheticFormResponse[]
+  foundationDocuments FoundationDocument[]
+  foundationConsent FoundationConsent[]
+  id                  String @id @default(uuid()) @db.Uuid
+  configurationId     String @db.Uuid
+  number              Int
+  revision            Int @default(1)
+  schemaVersion       Int
+  payload             Json
+  digest              String @db.Char(64)
+  reason              String @db.VarChar(500)
+  makerId             String @db.Uuid
+  createdAt           DateTime @default(now())
+  effectiveFrom       DateTime?
+  expiresAt           DateTime?
+  replacesVersionId   String? @db.Uuid
+  previousVersionId   String? @db.Uuid
+  rollbackSourceId    String? @db.Uuid
+  state               ConfigurationReviewState @default(DRAFT)
+  reviewerId          String? @db.Uuid
+  approvedDigest      String? @db.Char(64)
+  activatedFrom       DateTime?
+  stoppedAt           DateTime?
+  stopAction          String? @db.VarChar(16)
+  configuration       BusinessConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+
+  @@unique([configurationId, number])
+  @@index([configurationId, state, activatedFrom])
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  LEFT
+}
+
+model Employee {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  userId         String @unique @db.Uuid
+  code           String @db.VarChar(64)
+  firstName      String @db.VarChar(80)
+  lastName       String @db.VarChar(80)
+  phone          String? @db.VarChar(40)
+  designation    String @db.VarChar(100)
+  joinedOn       DateTime @db.Date
+  status         EmploymentStatus @default(ACTIVE)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  invitation     EmployeeInvitation?
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status, lastName, firstName])
+}
+
+model EmployeeInvitation {
+  employeeId String @id @db.Uuid
+  digest     String @unique @db.Char(64)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+}
+
+model OrgUnit {
+  crmParties CrmParty[]
+  crmWork CrmWork[]
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  parentId       String?       @db.Uuid
+  code           String        @db.VarChar(64)
+  name           String        @db.VarChar(160)
+  kind           String        @db.VarChar(64)
+  email          String?        @db.VarChar(254)
+  phone          String?        @db.VarChar(40)
+  address        String?        @db.VarChar(500)
+  active         Boolean        @default(true)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent         OrgUnit?      @relation("OrgHierarchy", fields: [organizationId, parentId], references: [organizationId, id], onDelete: Restrict)
+  children       OrgUnit[]     @relation("OrgHierarchy")
+  memberships    Membership[]
+  grants         RoleGrant[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, code])
+  @@index([organizationId, parentId])
+}
+
+model Membership {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  unitId         String?   @db.Uuid
+  userId         String    @db.Uuid
+  managerId      String?   @db.Uuid
+  effectiveFrom  DateTime  @default(now())
+  effectiveUntil DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  unit           OrgUnit?  @relation(fields: [organizationId, unitId], references: [organizationId, id], onDelete: Restrict)
+  user           User      @relation("Member", fields: [userId], references: [id], onDelete: Restrict)
+  manager        User?     @relation("Manager", fields: [managerId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, unitId, effectiveUntil])
+  @@index([userId, effectiveUntil])
+}
+
+model Role {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  code           String           @db.VarChar(64)
+  name           String           @db.VarChar(160)
+  active         Boolean          @default(true)
+  protected      Boolean          @default(false)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  permissions    RolePermission[]
+  grants         RoleGrant[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, code])
+}
+
+model Permission {
+  code        String           @id @db.VarChar(96)
+  requiresMfa Boolean          @default(true)
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId         String     @db.Uuid
+  permissionCode String     @db.VarChar(96)
+  role           Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: Restrict)
+
+  @@id([roleId, permissionCode])
+  @@index([permissionCode])
+}
+
+model RoleGrant {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  roleId         String    @db.Uuid
+  unitId         String?   @db.Uuid
+  descendants    Boolean   @default(false)
+  userId         String    @db.Uuid
+  effectiveFrom  DateTime  @default(now())
+  effectiveUntil DateTime?
+  role           Role      @relation(fields: [organizationId, roleId], references: [organizationId, id], onDelete: Restrict)
+  unit           OrgUnit?  @relation(fields: [organizationId, unitId], references: [organizationId, id], onDelete: Restrict)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, organizationId, effectiveUntil])
+  @@index([organizationId, unitId])
+  @@index([organizationId, roleId])
+}
+
+model AuditEvent {
+  correlationId String? @db.Uuid
+  reasonCode String? @db.VarChar(50)
+  id             String        @id @default(uuid()) @db.Uuid
+  actorId        String?       @db.Uuid
+  organizationId String?       @db.Uuid
+  action         String        @db.VarChar(96)
+  details        Json?
+  targetId       String?       @db.Uuid
+  createdAt      DateTime      @default(now())
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+enum FoundationConsentDecision {
+  GRANTED
+  WITHDRAWN
+}
+
+model FoundationConsent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  noticeVersionId String? @db.Uuid
+  actorId String @db.Uuid
+  sequence Int
+  decision FoundationConsentDecision
+  channel String @db.VarChar(16)
+  recordedAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  noticeVersion ConfigurationVersion? @relation(fields: [noticeVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, sequence])
+}
+
+enum FoundationScanStatus {
+  UPLOAD_PENDING
+  UPLOAD_MISSING
+  QUARANTINED
+  REJECTED
+  CLEAN
+}
+
+model FoundationDocument {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  policyVersionId String @db.Uuid
+  retainedUntil DateTime?
+  held Boolean @default(false)
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  policyVersion ConfigurationVersion @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  versions FoundationDocumentVersion[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt])
+}
+
+model FoundationDocumentVersion {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  documentId String @db.Uuid
+  uploaderId String @db.Uuid
+  number Int
+  size Int
+  checksum String @db.Char(64)
+  status FoundationScanStatus @default(UPLOAD_PENDING)
+  scanReference String? @db.VarChar(100)
+  scannedChecksum String? @db.Char(64)
+  scannedAt DateTime?
+  createdAt DateTime @default(now())
+  document FoundationDocument @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  authorizations FoundationDownload[]
+
+  @@unique([organizationId, id])
+  @@unique([documentId, number])
+}
+
+model FoundationDownload {
+  digest String @id @db.Char(64)
+  organizationId String @db.Uuid
+  versionId String @db.Uuid
+  actorId String @db.Uuid
+  sessionId String @db.Uuid
+  expiresAt DateTime
+  usedAt DateTime?
+  version FoundationDocumentVersion @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([expiresAt])
+}
+
+enum InsurerClassification {
+  GENERAL
+  LIFE
+  STANDALONE_HEALTH
+  REINSURANCE
+  OTHER
+}
+
+enum InsurerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum InsurerPartnershipStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+model InsuranceCompany {
+  revision Int @default(1)
+  id                    String @id @default(uuid()) @db.Uuid
+  identifier            String @unique @db.VarChar(64)
+  shortCode             String @unique @db.VarChar(24)
+  name                  String @db.VarChar(160)
+  legalName             String @db.VarChar(200)
+  classification        InsurerClassification
+  registrationReference String? @db.VarChar(100)
+  website               String? @db.VarChar(500)
+  logoReference         String? @db.VarChar(500)
+  status                InsurerStatus @default(INACTIVE)
+  partnerships          InsurerPartnership[]
+  products InsuranceProduct[]
+  @@index([name, id])
+}
+
+model InsurerPartnership {
+  revision Int @default(1)
+  id                 String @id @default(uuid()) @db.Uuid
+  organizationId     String @db.Uuid
+  insurerId          String @db.Uuid
+  status             InsurerPartnershipStatus @default(DRAFT)
+  effectiveDate      DateTime @db.Date
+  expiryDate         DateTime? @db.Date
+  internalReference  String? @db.VarChar(100)
+  agreementReference String? @db.VarChar(100)
+  contacts           Json
+  channels           Json
+  capabilities       Json
+  newSalesEnabled    Boolean @default(false)
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  insurer            InsuranceCompany @relation(fields: [insurerId], references: [id], onDelete: Restrict)
+  productAvailability ProductAvailability[]
+
+  @@unique([organizationId, insurerId])
+  @@unique([id, insurerId])
+  @@index([insurerId])
+}
+
+
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  INACTIVE
+  DISCONTINUED
+}
+
+model InsuranceCategory {
+  customerDrafts CustomerDraft[]
+  crmWork CrmWork[]
+  revision Int @default(1)
+  id          String @id @default(uuid()) @db.Uuid
+  code        String @unique @db.VarChar(64)
+  name        String @db.VarChar(160)
+  description String? @db.VarChar(500)
+  parentId    String? @db.Uuid
+  parent      InsuranceCategory? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children    InsuranceCategory[] @relation("CategoryHierarchy")
+  products    InsuranceProduct[]
+
+  @@index([parentId])
+}
+
+model InsuranceProduct {
+  id            String @id @default(uuid()) @db.Uuid
+  insurerId     String @db.Uuid
+  categoryId    String @db.Uuid
+  code          String @db.VarChar(64)
+  externalCode  String? @db.VarChar(100)
+  name          String @db.VarChar(160)
+  description   String? @db.VarChar(500)
+  classification String? @db.VarChar(100)
+  status        ProductStatus @default(DRAFT)
+  effectiveDate DateTime @db.Date
+  expiryDate    DateTime? @db.Date
+  version       Int @default(1)
+  insurer       InsuranceCompany @relation(fields: [insurerId], references: [id], onDelete: Restrict)
+  category      InsuranceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  plans         InsurancePlan[]
+  versions      ProductVersion[]
+  availability  ProductAvailability[]
+
+  @@unique([insurerId, code])
+  @@unique([id, insurerId])
+  @@unique([insurerId, externalCode])
+  @@index([categoryId])
+  @@index([name, id])
+}
+
+model InsurancePlan {
+  customerDrafts CustomerDraft[]
+  id          String @id @default(uuid()) @db.Uuid
+  productId   String @db.Uuid
+  parentId    String? @db.Uuid
+  code        String @db.VarChar(64)
+  name        String @db.VarChar(160)
+  description String? @db.VarChar(500)
+  active      Boolean @default(true)
+  product     InsuranceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  parent      InsurancePlan? @relation("PlanVariants", fields: [parentId, productId], references: [id, productId], onDelete: Restrict)
+  variants    InsurancePlan[] @relation("PlanVariants")
+
+  @@unique([productId, code])
+  @@unique([id, productId])
+  @@index([parentId])
+}
+
+model ProductVersion {
+  customerDrafts CustomerDraft[]
+  productId String @db.Uuid
+  version   Int
+  snapshot  Json
+  createdAt DateTime @default(now())
+  product   InsuranceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([productId, version])
+}
+
+model ProductAvailability {
+  revision Int @default(1)
+  insurerId     String @db.Uuid
+  productId     String @db.Uuid
+  partnershipId String @db.Uuid
+  channels      Json
+  newSalesEnabled Boolean @default(false)
+  product       InsuranceProduct @relation(fields: [productId, insurerId], references: [id, insurerId], onDelete: Restrict)
+  partnership   InsurerPartnership @relation(fields: [partnershipId, insurerId], references: [id, insurerId], onDelete: Restrict)
+
+  @@id([productId, partnershipId])
+  @@index([partnershipId])
+}
+
+
+model MasterStewardGrant {
+  userId     String @id @db.Uuid
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  user       User @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+model SyntheticFormResponse {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  versionId String @db.Uuid
+  formKey String @db.VarChar(40)
+  revision Int @default(1)
+  answers Json
+  groupAnswers Json @default("{}")
+  createdAt DateTime @default(now())
+  submittedAt DateTime?
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  version ConfigurationVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, ownerId, createdAt])
+}
+
+enum CrmPartyType {
+  INDIVIDUAL
+  CORPORATE
+}
+
+enum CrmPartyStatus {
+  PROSPECT
+  ACTIVE
+  INACTIVE
+}
+
+enum CrmWorkKind {
+  ENQUIRY
+  LEAD
+}
+
+enum CrmEnquiryState {
+  DRAFT
+  OPEN
+  CLOSED
+  CONVERTED
+}
+
+enum CrmSource {
+  WEBSITE
+  POSP
+  EMPLOYEE
+  REFERRAL
+  OFFLINE
+}
+
+model CrmParty {
+  customerAccount CustomerAccount?
+  e4Approvals CrmApproval[]
+  e4Tasks CrmQueueTask[]
+  e4Exceptions CrmException[]
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  unitId String? @db.Uuid
+  ownerId String @db.Uuid
+  type CrmPartyType
+  status CrmPartyStatus
+  name String @db.VarChar(100)
+  revision Int @default(1)
+  addresses Json @default("[]")
+  formKey String? @db.VarChar(40)
+  formVersionId String? @db.Uuid
+  answers Json @default("{}")
+  groupAnswers Json @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  unit OrgUnit? @relation(fields: [organizationId, unitId], references: [organizationId, id], onDelete: Restrict)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  formVersion ConfigurationVersion? @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  contacts CrmReference[]
+  relationships CrmRelationship[] @relation("CrmRelationshipSubject")
+  relatedTo CrmRelationship[] @relation("CrmRelationshipRelated")
+  links CrmDuplicate[] @relation("CrmDuplicateLeft")
+  linkedFrom CrmDuplicate[] @relation("CrmDuplicateRight")
+  work CrmWork[]
+  activities CrmActivity[]
+  consents CrmConsent[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, unitId, updatedAt])
+  @@index([organizationId, ownerId, updatedAt])
+}
+
+model CrmReference {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  partyId String @db.Uuid
+  kind String @db.VarChar(12)
+  value String @db.VarChar(120)
+  normalized String @db.VarChar(120)
+  verified Boolean @default(false)
+  party CrmParty @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, partyId, kind, normalized])
+  @@index([organizationId, kind, normalized])
+}
+
+model CrmRelationship {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  partyId String @db.Uuid
+  relatedPartyId String @db.Uuid
+  granteeId String? @db.Uuid
+  kind String @db.VarChar(24)
+  scope String? @db.VarChar(24)
+  validFrom DateTime
+  validUntil DateTime?
+  revokedAt DateTime?
+  party CrmParty @relation("CrmRelationshipSubject", fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  relatedParty CrmParty @relation("CrmRelationshipRelated", fields: [organizationId, relatedPartyId], references: [organizationId, id], onDelete: Restrict)
+  grantee User? @relation(fields: [granteeId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, partyId, granteeId, revokedAt])
+  @@index([organizationId, relatedPartyId])
+}
+
+model CrmDuplicate {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  leftId String @db.Uuid
+  rightId String @db.Uuid
+  decision String @db.VarChar(16)
+  decidedBy String @db.Uuid
+  reason String @db.VarChar(32)
+  decidedAt DateTime @default(now())
+  correctedAt DateTime?
+  correctedBy String? @db.Uuid
+  correctionReason String? @db.VarChar(32)
+  left CrmParty @relation("CrmDuplicateLeft", fields: [organizationId, leftId], references: [organizationId, id], onDelete: Restrict)
+  right CrmParty @relation("CrmDuplicateRight", fields: [organizationId, rightId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, leftId, rightId])
+  @@index([organizationId, rightId])
+}
+
+model CrmWork {
+  e4Approvals CrmApproval[]
+  e4Tasks CrmQueueTask[]
+  e4Exceptions CrmException[]
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  unitId String? @db.Uuid
+  ownerId String @db.Uuid
+  customerId String? @db.Uuid
+  categoryId String? @db.Uuid
+  requirement String? @db.VarChar(100)
+  kind CrmWorkKind
+  enquiryState CrmEnquiryState?
+  enquiryId String? @db.Uuid
+  stage String? @db.VarChar(40)
+  stageVersionId String? @db.Uuid
+  lostReason String? @db.VarChar(40)
+  source CrmSource
+  channel String @db.VarChar(32)
+  campaignRef String? @db.VarChar(32)
+  referralRef String? @db.VarChar(32)
+  priority String @db.VarChar(12)
+  formKey String? @db.VarChar(40)
+  formVersionId String? @db.Uuid
+  answers Json @default("{}")
+  groupAnswers Json @default("{}")
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  unit OrgUnit? @relation(fields: [organizationId, unitId], references: [organizationId, id], onDelete: Restrict)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  customer CrmParty? @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  category InsuranceCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  enquiry CrmWork? @relation("CrmConversion", fields: [organizationId, enquiryId], references: [organizationId, id], onDelete: Restrict)
+  lead CrmWork? @relation("CrmConversion")
+  formVersion ConfigurationVersion? @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  stageVersion ConfigurationVersion? @relation("CrmStageVersion", fields: [stageVersionId], references: [id], onDelete: Restrict)
+  activities CrmActivity[]
+  tasks CrmTask[]
+  consents CrmConsent[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, enquiryId])
+  @@index([organizationId, kind, unitId, updatedAt])
+  @@index([organizationId, kind, ownerId, updatedAt])
+  @@index([organizationId, customerId, kind])
+}
+
+model CrmActivity {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  partyId String? @db.Uuid
+  workId String? @db.Uuid
+  actorId String @db.Uuid
+  action String @db.VarChar(40)
+  content String? @db.VarChar(100)
+  metadata Json?
+  createdAt DateTime @default(now())
+  party CrmParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  work CrmWork? @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, partyId, createdAt])
+  @@index([organizationId, workId, createdAt])
+}
+
+model CrmConsent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  partyId String @db.Uuid
+  workId String? @db.Uuid
+  noticeVersionId String? @db.Uuid
+  actorId String @db.Uuid
+  decision FoundationConsentDecision
+  channel String @db.VarChar(32)
+  recordedAt DateTime @default(now())
+  party CrmParty @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  work CrmWork? @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+  noticeVersion ConfigurationVersion? @relation(fields: [noticeVersionId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, partyId, recordedAt])
+  @@index([organizationId, workId, recordedAt])
+}
+
+model CrmTask {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  workId String @db.Uuid
+  createdBy String @db.Uuid
+  completedBy String? @db.Uuid
+  label String @db.VarChar(100)
+  dueAt DateTime
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+  work CrmWork @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, workId, completedAt, dueAt])
+}
+
+enum CrmApprovalState {
+  PENDING
+  APPROVED
+  REJECTED
+  CORRECTION_REQUIRED
+  CANCELLED
+  EXPIRED
+}
+
+enum CrmQueueTaskState {
+  PENDING
+  IN_PROGRESS
+  BLOCKED
+  COMPLETED
+  CANCELLED
+}
+
+enum CrmQueuePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum CrmExceptionState {
+  OPEN
+  MANUAL_REVIEW
+  RESOLVED
+}
+
+model CrmApproval {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  versionId      String @db.Uuid
+  operation      String
+  makerId        String @db.Uuid
+  ruleUnitId     String? @db.Uuid
+  unitId         String? @db.Uuid
+  partyId        String? @db.Uuid
+  workId         String? @db.Uuid
+  targetRevision Int
+  peerRevision   Int?
+  command        Json
+  digest         String
+  reason         String
+  evidence       String?
+  state          CrmApprovalState @default(PENDING)
+  step           Int @default(0)
+  revision       Int @default(1)
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  version        ConfigurationVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  party          CrmParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  work           CrmWork? @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+  events         CrmApprovalEvent[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, unitId, state, expiresAt])
+}
+
+model CrmApprovalEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  approvalId     String @db.Uuid
+  actorId        String @db.Uuid
+  action         String
+  reason         String
+  evidence       String?
+  step           Int
+  revision       Int
+  snapshot       Json?
+  createdAt      DateTime @default(now())
+  approval       CrmApproval @relation(fields: [organizationId, approvalId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, approvalId, revision])
+}
+
+model CrmQueueTask {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  versionId      String @db.Uuid
+  queueKey       String
+  category       String
+  unitId         String? @db.Uuid
+  ownerId        String? @db.Uuid
+  partyId        String? @db.Uuid
+  workId         String? @db.Uuid
+  originKey      String?
+  priority       CrmQueuePriority
+  state          CrmQueueTaskState @default(PENDING)
+  revision       Int @default(1)
+  nextAction     String
+  dueAt          DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  version        ConfigurationVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  party          CrmParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  work           CrmWork? @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+  events         CrmQueueTaskEvent[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, originKey])
+  @@index([organizationId, unitId, queueKey, dueAt])
+  @@index([organizationId, ownerId, state, dueAt])
+}
+
+model CrmQueueTaskEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  taskId         String @db.Uuid
+  actorId        String @db.Uuid
+  action         String
+  details        Json
+  revision       Int
+  createdAt      DateTime @default(now())
+  task           CrmQueueTask @relation(fields: [organizationId, taskId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, taskId, revision])
+}
+
+model CrmException {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  versionId      String @db.Uuid
+  category       String
+  queueKey       String
+  classification String
+  correlationId  String
+  unitId         String? @db.Uuid
+  ownerId        String? @db.Uuid
+  partyId        String? @db.Uuid
+  workId         String? @db.Uuid
+  state          CrmExceptionState @default(OPEN)
+  attempts       Int @default(0)
+  revision       Int @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  version        ConfigurationVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  party          CrmParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  work           CrmWork? @relation(fields: [organizationId, workId], references: [organizationId, id], onDelete: Restrict)
+  events         CrmExceptionEvent[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, unitId, state, updatedAt])
+}
+
+model CrmExceptionEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  exceptionId    String @db.Uuid
+  actorId        String @db.Uuid
+  action         String
+  reason         String
+  evidence       String?
+  outcome        String?
+  revision       Int
+  createdAt      DateTime @default(now())
+  exception      CrmException @relation(fields: [organizationId, exceptionId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, exceptionId, revision])
+}
+
+model CrmAutomationEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  versionId      String   @db.Uuid
+  eventKey       String
+  type           String
+  targetId       String   @db.Uuid
+  actorId        String   @db.Uuid
+  actorSessionId String?  @db.Uuid
+  correlationId  String
+  nextAttemptAt  DateTime @default(now())
+  status         String   @default("READY")
+  attempts       Int      @default(0)
+  recoveryCount  Int      @default(0)
+  failureCode    String?
+  exceptionId    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+  finishedAt     DateTime?
+
+  @@unique([organizationId, eventKey])
+  @@index([status, nextAttemptAt, id])
+  @@index([organizationId, createdAt])
+}
+
+model CrmRoutingCursor {
+  organizationId String @db.Uuid
+  ruleKey        String
+  scopeKey       String
+  lastAssigneeId String @db.Uuid
+
+  @@id([organizationId, ruleKey, scopeKey])
+}
+
+model CrmRoutingDecision {
+  organizationId String   @db.Uuid
+  eventId        String   @id @db.Uuid
+  workId         String   @db.Uuid
+  versionId      String   @db.Uuid
+  ruleKey        String
+  previousOwner  String   @db.Uuid
+  assigneeId     String?  @db.Uuid
+  queueKey       String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, workId, createdAt])
+}
+
+model CrmSla {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  versionId       String    @db.Uuid
+  actorId         String    @db.Uuid
+  workId          String?   @db.Uuid
+  targetId        String    @db.Uuid
+  kind            String
+  priority        String
+  dueAt           DateTime
+  originalDueAt   DateTime
+  nextAt          DateTime?
+  breachAt        DateTime?
+  pausedAt        DateTime?
+  pauseReason     String?
+  completedAt     DateTime?
+  delivered       String[]  @default([])
+  createdAt       DateTime  @default(now())
+
+  @@unique([organizationId, kind, targetId])
+  @@index([nextAt, id])
+  @@index([organizationId, workId])
+}
+
+model CrmNotification {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  recipientId    String    @db.Uuid
+  versionId      String    @db.Uuid
+  effectKey      String
+  title          String
+  message        String
+  createdAt      DateTime  @default(now())
+  readAt         DateTime?
+
+  @@unique([organizationId, effectKey, recipientId])
+  @@index([organizationId, recipientId, createdAt])
+}
+model CustomerAccount {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  userId String @unique @db.Uuid
+  partyId String? @db.Uuid
+  displayName String @db.VarChar(100)
+  active Boolean @default(true)
+  optionalUpdates Boolean @default(false)
+  emailVerifiedAt DateTime?
+  mobileVerifiedAt DateTime?
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  party CrmParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  sessions Session[]
+  drafts CustomerDraft[]
+  consents CustomerConsent[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, partyId])
+  @@unique([userId, id])
+}
+
+model CustomerConsent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  customerId String @db.Uuid
+  noticeVersionId String @db.Uuid
+  purpose String @db.VarChar(40)
+  decision FoundationConsentDecision
+  recordedAt DateTime @default(now())
+  customer CustomerAccount @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  notice ConfigurationVersion @relation(fields: [noticeVersionId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, customerId, recordedAt])
+}
+
+model CustomerDraft {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  customerId String @db.Uuid
+  categoryId String @db.Uuid
+  productId String @db.Uuid
+  productVersion Int
+  planId String @db.Uuid
+  productLabel String @db.VarChar(160)
+  planLabel String @db.VarChar(160)
+  formVersionId String @db.Uuid
+  formKey String @db.VarChar(40)
+  noticeVersionId String @db.Uuid
+  simulatorVersionId String? @db.Uuid
+  pinnedAt DateTime
+  answers Json @default("{}")
+  groupAnswers Json @default("{}")
+  step Int @default(0)
+  revision Int @default(1)
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  customer CustomerAccount @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  category InsuranceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  product ProductVersion @relation(fields: [productId, productVersion], references: [productId, version], onDelete: Restrict)
+  plan InsurancePlan @relation(fields: [planId, productId], references: [id, productId], onDelete: Restrict)
+  formVersion ConfigurationVersion @relation("CustomerForm", fields: [formVersionId], references: [id], onDelete: Restrict)
+  notice ConfigurationVersion @relation("CustomerNotice", fields: [noticeVersionId], references: [id], onDelete: Restrict)
+  simulatorVersion ConfigurationVersion? @relation("SimulatorDataset", fields: [simulatorVersionId], references: [id], onDelete: Restrict)
+  quotations CustomerQuotation[]
+
+  @@unique([organizationId, customerId, id])
+  @@index([organizationId, customerId, cancelledAt, updatedAt])
+}
+
+model CustomerQuotation {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  customerId String @db.Uuid
+  draftId String @db.Uuid
+  revision Int
+  line String @db.VarChar(6)
+  configuration Json
+  outcomes Json?
+  leaseUntil DateTime
+  createdAt DateTime @default(now())
+  draft CustomerDraft @relation(fields: [organizationId, customerId, draftId], references: [organizationId, customerId, id], onDelete: Restrict)
+
+  @@index([organizationId, customerId, draftId, revision, createdAt])
+}

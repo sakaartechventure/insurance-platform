@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "@insurance/ui/globals.css";
+@source "../../../packages/ui/src";
+
+:root {
+  --accent: #684032;
+  --surface: #faf7f3;
+  --ink: #342620;
+  --muted: #665348;
+  --line: #e3d7cb;
+}

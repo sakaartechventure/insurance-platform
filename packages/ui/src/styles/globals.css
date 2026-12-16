@@ -1,0 +1,9 @@
+@theme inline {
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-border: var(--line);
+  --color-ring: var(--accent);
+  --color-primary: var(--accent);
+  --color-primary-foreground: white;
+  --color-muted-foreground: var(--muted);
+}

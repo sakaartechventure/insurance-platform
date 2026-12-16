@@ -1,0 +1,14 @@
+node_modules/
+/.docker-data/
+.next/
+dist/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+apps/*/next-env.d.ts
+.env
+.env.*
+!.env.example
+*.log
